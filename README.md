@@ -51,6 +51,21 @@ A cross-platform **React Native & React Native for Web** authentication portal b
            3. Render Red Error Banner      3. Grant Access & Route to Portal
 ```
 
+## 🔒 How Domain Restriction Works
+
+Domain enforcement is implemented as a **two-layer security gate** spanning both the client application and Cloud Firestore backend:
+
+1. **Unfiltered Google Account Selection (`prompt: 'select_account'`):**
+   Instead of passing Google's hosted-domain (`hd: "hbplus.fit"`) query parameter—which causes Google's OAuth popup to reject external accounts (such as `@gmail.com`) at Google's login screen before returning control to the app—the app allows any user to complete Google Sign-In so the application can handle the rejection gracefully in its own UI.
+2. **Client-Side Domain Validation (`utils/domainCheck.js` & `context/AuthContext.js`):**
+   Immediately upon receiving `firebaseUser`, the app normalizes and checks `email.toLowerCase().endsWith('@hbplus.fit')`:
+   * **If unauthorized (e.g., `@gmail.com`):** `AuthContext` immediately calls `await signOut(auth)` before any Firestore read/write or navigation occurs, activates a race-condition guard (`rejectionLockRef`) so `onAuthStateChanged` does not wipe the error state, and renders the red domain-restriction error banner on the login screen.
+   * **If authorized (`@hbplus.fit`):** The user's profile and role (`Admin` / `User`) are synced via `syncUserProfile()` in Cloud Firestore and access is granted to the protected dashboard.
+3. **Protected Route Guards (Expo Router):**
+   Unauthenticated or rejected users attempting to visit protected dashboard URLs directly are automatically redirected back to `/login`.
+4. **Server-Side Database Enforcement (`firestore.rules`):**
+   Even if a request bypasses the frontend client, Cloud Firestore Security Rules verify `request.auth != null && request.auth.token.email.matches('.*@hbplus[.]fit$')` before permitting any document read or write.
+
 ### Why Google's `hd` Parameter (`hd: "hbplus.fit"`) Was Omitted
 
 Passing Google's hosted-domain (`hd`) query parameter causes Google's OAuth popup to reject external emails (such as `@gmail.com`) at Google's login screen before returning control to the application—preventing the app's custom domain-restriction banner from ever rendering.
